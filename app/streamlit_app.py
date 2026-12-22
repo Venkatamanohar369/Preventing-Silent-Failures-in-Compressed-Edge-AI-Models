@@ -12,7 +12,9 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+import onnxruntime  # noqa: F401 - import before streamlit/pyarrow to avoid Windows DLL init conflict
 import pandas as pd
+import torch  # noqa: F401 - import before streamlit/pyarrow to avoid Windows DLL init conflict
 import streamlit as st
 
 # Ensure repo root is importable when launched via `streamlit run app/streamlit_app.py`
@@ -145,7 +147,7 @@ def main() -> None:
                     f"JSD {per_jsd[idx]:.2f}"
                 )
                 with cols[i % 8]:
-                    st.image(img, caption=caption, use_container_width=True)
+                    st.image(img, caption=caption, width="stretch")
 
     with tab_sel:
         sel_idx = select_indices(strategy, old_probs, new_probs, budget=budget_n, seed=SEED)
@@ -167,7 +169,7 @@ def main() -> None:
                 f"JSD {per_jsd[idx]:.2f}"
             )
             with cols[i % 8]:
-                st.image(img, caption=caption, use_container_width=True)
+                st.image(img, caption=caption, width="stretch")
 
         sel_png = RESULTS_DIR / "selection.png"
         if sel_png.exists():
@@ -179,7 +181,7 @@ def main() -> None:
         if val_png.exists():
             st.image(str(val_png), caption="Label-free Risk Score vs. True Accuracy Drop (2,000-image labelled val set)")
         if val_csv.exists():
-            st.dataframe(pd.read_csv(val_csv), use_container_width=True)
+            st.dataframe(pd.read_csv(val_csv), width="stretch")
         else:
             st.info("Run `exp4_risk_validation.py` to generate validation results.")
 
