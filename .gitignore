@@ -1,0 +1,33 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Dataset cache
+data/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Streamlit / local secrets
+.streamlit/secrets.toml
+
+# Temporary / large files
+*.tmp
+*.log
+*.ckpt
+*.tar.gz
+*.zip
