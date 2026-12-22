@@ -1,0 +1,92 @@
+[
+  {
+    "name": "baseline_old",
+    "category": "baseline",
+    "is_risky_ground_truth": false,
+    "format": "onnx",
+    "model_path": "models/baseline_old.onnx",
+    "size_mb": 1.1035,
+    "val_acc": 0.8505,
+    "description": "Original FP32 baseline CNN trained with seed 42 (ONNX)"
+  },
+  {
+    "name": "harmless_reseed",
+    "category": "harmless",
+    "is_risky_ground_truth": false,
+    "format": "onnx",
+    "model_path": "models/harmless_reseed.onnx",
+    "size_mb": 1.1035,
+    "val_acc": 0.855,
+    "description": "Retrained baseline with different random seed (123); benign update"
+  },
+  {
+    "name": "int8_good_calib",
+    "category": "compression_benign",
+    "is_risky_ground_truth": false,
+    "format": "openvino",
+    "model_path": "models/int8_good_calib.xml",
+    "size_mb": 0.3248,
+    "val_acc": 0.8515,
+    "description": "OpenVINO NNCF INT8 PTQ calibrated on 500 stratified train images"
+  },
+  {
+    "name": "int8_poor_calib",
+    "category": "compression_faulty",
+    "is_risky_ground_truth": true,
+    "format": "openvino",
+    "model_path": "models/int8_poor_calib.xml",
+    "size_mb": 0.3249,
+    "val_acc": 0.851,
+    "description": "OpenVINO NNCF INT8 PTQ calibrated on only 10 single-class images"
+  },
+  {
+    "name": "prune_moderate",
+    "category": "pruning",
+    "is_risky_ground_truth": false,
+    "format": "onnx",
+    "model_path": "models/prune_moderate.onnx",
+    "size_mb": 1.1035,
+    "val_acc": 0.83,
+    "description": "30% L1 unstructured pruning without fine-tuning"
+  },
+  {
+    "name": "prune_heavy",
+    "category": "pruning",
+    "is_risky_ground_truth": true,
+    "format": "onnx",
+    "model_path": "models/prune_heavy.onnx",
+    "size_mb": 1.1035,
+    "val_acc": 0.1695,
+    "description": "70% L1 unstructured pruning without fine-tuning"
+  },
+  {
+    "name": "finetune_imbalanced",
+    "category": "drift_data",
+    "is_risky_ground_truth": true,
+    "format": "onnx",
+    "model_path": "models/finetune_imbalanced.onnx",
+    "size_mb": 1.1035,
+    "val_acc": 0.7295,
+    "description": "Fine-tuned for 2 epochs on heavily skewed classes (0-4: 1000, 5-9: 40)"
+  },
+  {
+    "name": "temp_shift_silent",
+    "category": "silent_drift",
+    "is_risky_ground_truth": false,
+    "format": "onnx",
+    "model_path": "models/temp_shift_silent.onnx",
+    "size_mb": 1.1035,
+    "val_acc": 0.8505,
+    "description": "Silent temperature scaling drift (T=2.5); accuracy unchanged, confidence shifted"
+  },
+  {
+    "name": "class_bias_shift",
+    "category": "silent_drift",
+    "is_risky_ground_truth": true,
+    "format": "onnx",
+    "model_path": "models/class_bias_shift.onnx",
+    "size_mb": 1.1035,
+    "val_acc": 0.8265,
+    "description": "Silent logit bias shift favoring cat (+1.5), bird (+0.8) over dog (-1.0)"
+  }
+]

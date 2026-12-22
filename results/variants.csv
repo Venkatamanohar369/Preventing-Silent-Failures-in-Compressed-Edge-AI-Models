@@ -1,0 +1,10 @@
+name,category,is_risky_ground_truth,format,model_path,size_mb,val_acc,description,acc_drop
+baseline_old,baseline,False,onnx,models/baseline_old.onnx,1.1035,0.8505,Original FP32 baseline CNN trained with seed 42 (ONNX),0.0
+harmless_reseed,harmless,False,onnx,models/harmless_reseed.onnx,1.1035,0.855,Retrained baseline with different random seed (123); benign update,-0.0045
+int8_good_calib,compression_benign,False,openvino,models/int8_good_calib.xml,0.3248,0.8515,OpenVINO NNCF INT8 PTQ calibrated on 500 stratified train images,-0.001
+int8_poor_calib,compression_faulty,True,openvino,models/int8_poor_calib.xml,0.3249,0.851,OpenVINO NNCF INT8 PTQ calibrated on only 10 single-class images,-0.0005
+prune_moderate,pruning,False,onnx,models/prune_moderate.onnx,1.1035,0.83,30% L1 unstructured pruning without fine-tuning,0.0205
+prune_heavy,pruning,True,onnx,models/prune_heavy.onnx,1.1035,0.1695,70% L1 unstructured pruning without fine-tuning,0.681
+finetune_imbalanced,drift_data,True,onnx,models/finetune_imbalanced.onnx,1.1035,0.7295,"Fine-tuned for 2 epochs on heavily skewed classes (0-4: 1000, 5-9: 40)",0.121
+temp_shift_silent,silent_drift,False,onnx,models/temp_shift_silent.onnx,1.1035,0.8505,"Silent temperature scaling drift (T=2.5); accuracy unchanged, confidence shifted",0.0
+class_bias_shift,silent_drift,True,onnx,models/class_bias_shift.onnx,1.1035,0.8265,"Silent logit bias shift favoring cat (+1.5), bird (+0.8) over dog (-1.0)",0.024
