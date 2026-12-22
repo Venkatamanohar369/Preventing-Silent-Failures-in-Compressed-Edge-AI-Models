@@ -1,0 +1,10 @@
+name,format,size_kb,size_mb,total_ms_1000_imgs,std_ms_1000_imgs,ms_per_image,images_per_sec
+baseline_old,onnx,1129.95,1.1035,220.88,2.94,0.2209,4527.3
+harmless_reseed,onnx,1129.95,1.1035,215.64,2.31,0.2156,4637.3
+int8_good_calib,openvino,332.64,0.3248,94.93,18.94,0.0949,10534.3
+int8_poor_calib,openvino,332.69,0.3249,84.73,7.64,0.0847,11802.6
+prune_moderate,onnx,1129.95,1.1035,222.63,1.67,0.2226,4491.8
+prune_heavy,onnx,1129.95,1.1035,222.99,0.22,0.223,4484.5
+finetune_imbalanced,onnx,1129.95,1.1035,220.02,1.38,0.22,4545.1
+temp_shift_silent,onnx,1129.95,1.1035,238.25,18.6,0.2383,4197.2
+class_bias_shift,onnx,1129.95,1.1035,221.41,0.89,0.2214,4516.4
