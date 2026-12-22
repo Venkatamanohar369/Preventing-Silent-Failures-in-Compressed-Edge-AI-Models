@@ -11,3 +11,4 @@ Each line records a completed stage, what was run, and key measured numbers.
 - [2026-12-22] Stage 6: Verified `src/cli.py`, GitHub Actions CI (`.github/workflows/ci.yml`), and `pytest -v` (8/8 tests passed in 5.56s without CIFAR-10 download).
 - [2026-12-22] Stage 7: Benchmarked CPU latency & size on 1,000 images (`results/latency_size.csv`, `results/latency_size.png`): ONNX FP32 baseline = 1.103 MB, 0.2209 ms/img (4,527.3 img/s); OpenVINO INT8 (`int8_good_calib`) = 0.325 MB (3.40x smaller), 0.0949 ms/img (2.33x faster, 10,534.3 img/s).
 - [2026-12-22] Stage 8: Verified `app/streamlit_app.py` via headless server (`_stcore/health` HTTP 200 ok) and `streamlit.testing.v1.AppTest` (0 exceptions, 7 metrics, 3 tabs, 1 dataframe; fixed pyarrow<19 and Windows DLL import order).
+- [2026-12-22] Stage 9: Wrote `README.md` (with Mermaid diagram, Windows 11 setup, scripts, real tables/charts, limitations, and 6 references) and `results/SUMMARY.md` (6 viva key numbers).
