@@ -1,0 +1,20 @@
+{
+  "seed": 42,
+  "unlabelled_pool_size": 8000,
+  "labelled_val_size": 2000,
+  "good_calib_size": 500,
+  "poor_calib_size": 10,
+  "val_class_counts": {
+    "0": 192,
+    "1": 195,
+    "2": 182,
+    "3": 227,
+    "4": 219,
+    "5": 206,
+    "6": 197,
+    "7": 200,
+    "8": 193,
+    "9": 189
+  },
+  "unlabelled_overlap_with_val": 0
+}

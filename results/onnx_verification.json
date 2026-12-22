@@ -1,0 +1,12 @@
+{
+  "n_samples": 100,
+  "max_abs_diff": 5.7220458984375e-06,
+  "mean_abs_diff": 1.0869205198105192e-06,
+  "argmax_agreement": 1.0,
+  "passed": true,
+  "pt_size_mb": 1.118,
+  "onnx_size_mb": 1.1035,
+  "params": 288746,
+  "final_val_acc": 0.8505,
+  "total_train_sec": 1138.21
+}
