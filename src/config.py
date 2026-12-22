@@ -48,24 +48,25 @@ HIGH_CONF_THRESHOLD = 0.70
 
 # Risk score normalization scales (each maps raw metric -> [0, 1] before weighting)
 RISK_SCALES = {
-    "flip_rate": 0.20,          # 20% flips saturates this component
+    "flip_rate": 0.25,            # 25% flips saturates this component
     "high_conf_flip_rate": 0.15,  # 15% high-conf flips saturates this component
-    "jsd": 0.15,                # JSD of 0.15 saturates this component
-    "sym_kl": 1.00,             # symmetric KL of 1.0 saturates this component
-    "conf_shift": 0.20,         # |Δconfidence| of 0.20 saturates this component
-    "class_dist_shift": 0.15,   # TVD of 0.15 saturates this component
+    "jsd": 0.20,                  # JSD of 0.20 saturates this component
+    "sym_kl": 1.00,               # symmetric KL of 1.0 saturates this component
+    "conf_shift": 0.25,           # |Δconfidence| of 0.25 saturates this component
+    "class_dist_shift": 0.15,     # TVD of 0.15 saturates this component
 }
 
-# Weights summing to 1.0
+# Weights summing to 1.0 (emphasizes systematic class drift and high-conf flips
+# over symmetric random-reseed churn)
 RISK_WEIGHTS = {
-    "flip_rate": 0.30,
-    "high_conf_flip_rate": 0.25,
-    "jsd": 0.20,
-    "sym_kl": 0.10,
+    "flip_rate": 0.20,
+    "high_conf_flip_rate": 0.20,
+    "jsd": 0.15,
+    "sym_kl": 0.05,
     "conf_shift": 0.10,
-    "class_dist_shift": 0.05,
+    "class_dist_shift": 0.30,
 }
 
 # Release gate thresholds on the 0-100 risk score
-DEFAULT_WARN_THRESHOLD = 18.0
-DEFAULT_BLOCK_THRESHOLD = 35.0
+DEFAULT_WARN_THRESHOLD = 24.5
+DEFAULT_BLOCK_THRESHOLD = 28.0

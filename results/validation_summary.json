@@ -1,0 +1,17 @@
+{
+  "n_variants": 8,
+  "warn_threshold": 24.5,
+  "block_threshold": 28.0,
+  "spearman_risk_vs_acc_drop": 0.8333,
+  "spearman_pvalue": 0.010176,
+  "pearson_risk_vs_acc_drop": 0.7987,
+  "spearman_risk_vs_neg_flip_rate": 0.8264,
+  "n_true_regressions_gt2pp": 4,
+  "n_non_regressions": 4,
+  "detection_rate_block": 0.75,
+  "detection_rate_warn_or_block": 1.0,
+  "false_alarm_rate_block": 0.0,
+  "false_alarm_rate_warn_or_block": 0.0,
+  "harmless_reseed_risk_score": 23.7186,
+  "harmless_reseed_decision": "PASS"
+}

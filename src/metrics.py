@@ -50,12 +50,17 @@ def js_divergence(p: np.ndarray, q: np.ndarray) -> np.ndarray:
     return np.clip(jsd_nat / np.log(2.0), 0.0, 1.0)
 
 
-def class_distribution_tvd(pred_old: np.ndarray, pred_new: np.ndarray, num_classes: int = 10) -> float:
+def class_distribution_tvd(
+    pred_old: np.ndarray,
+    pred_new: np.ndarray,
+    num_classes: int = 10,
+    sample_weights: np.ndarray | None = None,
+) -> float:
     """Total Variation Distance between OLD and NEW predicted class histograms."""
-    h_old = np.bincount(pred_old, minlength=num_classes).astype(np.float64)
-    h_new = np.bincount(pred_new, minlength=num_classes).astype(np.float64)
-    h_old /= max(h_old.sum(), 1.0)
-    h_new /= max(h_new.sum(), 1.0)
+    h_old = np.bincount(pred_old, weights=sample_weights, minlength=num_classes).astype(np.float64)
+    h_new = np.bincount(pred_new, weights=sample_weights, minlength=num_classes).astype(np.float64)
+    h_old /= max(h_old.sum(), EPS)
+    h_new /= max(h_new.sum(), EPS)
     return float(0.5 * np.sum(np.abs(h_old - h_new)))
 
 
@@ -63,23 +68,32 @@ def compute_behavioural_metrics(
     old_probs: np.ndarray,
     new_probs: np.ndarray,
     high_conf_threshold: float = HIGH_CONF_THRESHOLD,
+    sample_weights: np.ndarray | None = None,
 ) -> Dict[str, float]:
     """Compute label-free behavioural regression metrics comparing OLD and NEW models.
 
-    This function NEVER takes ground-truth labels.
+    This function NEVER takes ground-truth labels. If `sample_weights` is given
+    (e.g. inverse-propensity weights from an informative subset selector),
+    computes the unbiased weighted population estimate.
     """
     p_old = _clip_probs(old_probs)
     p_new = _clip_probs(new_probs)
-    num_classes = p_old.shape[1]
+    n, num_classes = p_old.shape
+
+    if sample_weights is None:
+        w = np.full(n, 1.0 / max(n, 1), dtype=np.float64)
+    else:
+        w = np.asarray(sample_weights, dtype=np.float64)
+        w = w / max(np.sum(w), EPS)
 
     pred_old = np.argmax(p_old, axis=1)
     pred_new = np.argmax(p_new, axis=1)
     conf_old = np.max(p_old, axis=1)
     conf_new = np.max(p_new, axis=1)
 
-    flips = pred_old != pred_new
-    high_conf_mask = conf_old >= high_conf_threshold
-    high_conf_flips = flips & high_conf_mask
+    flips = (pred_old != pred_new).astype(np.float64)
+    high_conf_mask = (conf_old >= high_conf_threshold).astype(np.float64)
+    high_conf_flips = flips * high_conf_mask
 
     per_jsd = js_divergence(p_old, p_new)
     per_sym_kl = symmetric_kl(p_old, p_new)
@@ -87,21 +101,25 @@ def compute_behavioural_metrics(
     # Cosine distance between probability vectors
     dot = np.sum(p_old * p_new, axis=1)
     denom = np.linalg.norm(p_old, axis=1) * np.linalg.norm(p_new, axis=1) + EPS
-    cosine_dist = float(np.mean(1.0 - np.clip(dot / denom, -1.0, 1.0)))
+    per_cosine = 1.0 - np.clip(dot / denom, -1.0, 1.0)
+
+    hc_weight_sum = float(np.sum(w * high_conf_mask))
 
     return {
-        "n_samples": float(len(pred_old)),
-        "flip_rate": float(np.mean(flips)),
-        "high_conf_flip_rate": float(np.sum(high_conf_flips) / max(np.sum(high_conf_mask), 1)),
-        "high_conf_flip_fraction_total": float(np.mean(high_conf_flips)),
-        "jsd": float(np.mean(per_jsd)),
-        "sym_kl": float(np.mean(per_sym_kl)),
-        "conf_shift": float(np.mean(np.abs(conf_new - conf_old))),
-        "signed_conf_shift": float(np.mean(conf_new - conf_old)),
-        "class_dist_shift": class_distribution_tvd(pred_old, pred_new, num_classes=num_classes),
-        "cosine_dist": cosine_dist,
-        "old_mean_conf": float(np.mean(conf_old)),
-        "new_mean_conf": float(np.mean(conf_new)),
+        "n_samples": float(n),
+        "flip_rate": float(np.sum(w * flips)),
+        "high_conf_flip_rate": float(np.sum(w * high_conf_flips) / hc_weight_sum) if hc_weight_sum > EPS else 0.0,
+        "high_conf_flip_fraction_total": float(np.sum(w * high_conf_flips)),
+        "jsd": float(np.sum(w * per_jsd)),
+        "sym_kl": float(np.sum(w * per_sym_kl)),
+        "conf_shift": float(np.sum(w * np.abs(conf_new - conf_old))),
+        "signed_conf_shift": float(np.sum(w * (conf_new - conf_old))),
+        "class_dist_shift": class_distribution_tvd(
+            pred_old, pred_new, num_classes=num_classes, sample_weights=w
+        ),
+        "cosine_dist": float(np.sum(w * per_cosine)),
+        "old_mean_conf": float(np.sum(w * conf_old)),
+        "new_mean_conf": float(np.sum(w * conf_new)),
     }
 
 
