@@ -25,4 +25,4 @@ jobs:
           pip install onnx onnxruntime "numpy>=1.26.0,<2.0.0" scipy scikit-learn pandas matplotlib pytest pillow
 
       - name: Run pytest (no CIFAR-10 download required)
-        run: pytest -v
+        run: python -m pytest -v
