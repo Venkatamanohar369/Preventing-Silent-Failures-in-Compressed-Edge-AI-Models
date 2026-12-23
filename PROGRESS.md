@@ -15,3 +15,4 @@ Each line records a completed stage, what was run, and key measured numbers.
 - [2026-12-22] Stage 10: Deleted `.venv`, recreated Python 3.11 `.venv` from `README.md` instructions, passed `pytest -v` (8/8), verified CLI gate (`int8_good_calib.xml` -> PASS 2.43/100 exit 0; `prune_heavy.onnx` -> BLOCKED 100.00/100 exit 2), and verified all numbers match `results/`.
 - [2026-12-22] Stage 11: Verified 21 model files total 16.78 MB (<10 MB each), no `.venv` or `data/` tracked, committed and pushed all stages to `origin/main`.
 - [2026-12-23] CI Fix: Added `pytest.ini` (`pythonpath = .`) and switched CI runner to `python -m pytest -v` to resolve `ModuleNotFoundError: No module named 'src'` in GitHub Actions.
+- [2026-12-23] Docs: Created `docs/VIVA_NOTES.md` covering plain-English summary, file map, metric definitions, exact `results/` tables, 10 grounded viva Q&As, and honest limitations.
