@@ -1,14 +1,29 @@
-"""Stage 3 (Exp 2): Generate candidate NEW model variants and record true accuracy.
+"""Stage 3 (Exp 2): Generate 26 candidate NEW model variants and record true accuracy.
 
-Variants created:
-  1. harmless_reseed      - Harmless update: retrained with a different random seed
-  2. int8_good_calib      - OpenVINO/NNCF INT8 PTQ with 500 stratified images
-  3. int8_poor_calib      - OpenVINO/NNCF INT8 PTQ with 10 single-class images
-  4. prune_moderate       - Moderate L1 unstructured pruning (30%)
-  5. prune_heavy          - Heavy L1 unstructured pruning (70%)
-  6. finetune_imbalanced  - Fine-tuned on strongly class-imbalanced data
-  7. temp_shift_silent    - Silent calibration drift (temperature T=2.5)
-  8. class_bias_shift     - Silent head drift (+1.5 cat bias, -1.0 dog bias)
+Variants created (26 NEW + 1 reference baseline = 27 total):
+  Harmless updates (5):
+    - harmless_reseed_123    (reuses 12-epoch retrain with seed 123)
+    - harmless_reseed_202    (8-epoch OneCycle retrain with seed 202)
+    - harmless_reseed_303    (8-epoch OneCycle retrain with seed 303)
+    - harmless_reseed_404    (8-epoch OneCycle retrain with seed 404)
+    - harmless_ft_clean      (1-epoch clean balanced fine-tune, lr=2e-4)
+  Pruning sweep (7):
+    - prune_10, prune_20, prune_30, prune_40, prune_50, prune_60, prune_70
+  Class-bias shift sweep (3):
+    - class_bias_mild, class_bias_medium, class_bias_strong
+  Temperature shift sweep (3):
+    - temp_shift_1_5, temp_shift_2_5, temp_shift_4_0
+  Imbalanced fine-tuning sweep (3):
+    - finetune_imb_mild (300/cls tail), finetune_imb_medium (100/cls tail), finetune_imb_severe (40/cls tail)
+  Quantization variants (5):
+    - int8_good_calib (NNCF INT8, 500 stratified images)
+    - int8_medium_calib (NNCF INT8, 50 stratified images)
+    - int8_poor_calib (NNCF INT8, 10 single-class images, no fast bias corr)
+    - quant_int4_weights (4-bit symmetric per-channel weight quantization)
+    - quant_int3_weights (3-bit symmetric per-channel weight quantization)
+
+Each variant is pre-assigned deterministically to `tuning` (13) or `test` (13)
+for leak-free threshold selection and held-out validation.
 """
 
 from __future__ import annotations
@@ -50,22 +65,60 @@ def make_pruned_model(base_model: nn.Module, amount: float) -> nn.Module:
     return model
 
 
-def make_imbalanced_finetune(base_model: nn.Module, seed: int = SEED) -> nn.Module:
-    """Fine-tune briefly on a heavily class-imbalanced CIFAR-10 subset."""
-    set_seed(seed + 77)
+def make_weight_quant_model(base_model: nn.Module, bits: int) -> nn.Module:
+    """Apply symmetric per-channel weight-only quantization (e.g., INT4 or INT3)."""
+    model = copy.deepcopy(base_model)
+    qmax = (1 << (bits - 1)) - 1
+    qmin = -(1 << (bits - 1))
+    with torch.no_grad():
+        for name, param in model.named_parameters():
+            if "weight" in name and param.ndim >= 2:
+                reduce_dims = tuple(range(1, param.ndim))
+                max_abs = param.abs().amax(dim=reduce_dims, keepdim=True).clamp(min=1e-8)
+                scale = max_abs / float(qmax)
+                q = torch.round(param / scale).clamp(qmin, qmax) * scale
+                param.copy_(q)
+    model.eval()
+    return model
+
+
+def make_clean_finetune(base_model: nn.Module, seed: int = SEED + 11) -> nn.Module:
+    """Fine-tune 1 epoch on balanced CIFAR-10 data with low lr (benign update)."""
+    set_seed(seed)
+    loader = get_train_loader(batch_size=128, seed=seed)
+    model = copy.deepcopy(base_model)
+    model.train()
+    optimizer = torch.optim.AdamW(model.parameters(), lr=2e-4, weight_decay=1e-4)
+    criterion = nn.CrossEntropyLoss()
+    running = 0.0
+    for x, y in loader:
+        optimizer.zero_grad(set_to_none=True)
+        loss = criterion(model(x), y)
+        loss.backward()
+        optimizer.step()
+        running += float(loss.item())
+    print(f"  [harmless_ft_clean] epoch 1/1 loss={running/len(loader):.4f}")
+    model.eval()
+    return model
+
+
+def make_imbalanced_finetune(
+    base_model: nn.Module, tail_count: int, seed: int = SEED
+) -> nn.Module:
+    """Fine-tune briefly on a class-imbalanced CIFAR-10 subset (classes 5-9 have `tail_count`)."""
+    set_seed(seed + tail_count)
     _, train_eval, _ = get_cifar10_datasets(download=False)
     targets = np.array(train_eval.targets)
-    rng = np.random.default_rng(seed + 77)
+    rng = np.random.default_rng(seed + tail_count)
 
     keep_indices: list[int] = []
     for cls in range(10):
         cls_idx = np.where(targets == cls)[0]
-        # Keep 1,000 samples for classes 0-4, only 40 samples for classes 5-9
-        k = 1000 if cls < 5 else 40
+        k = 1000 if cls < 5 else tail_count
         chosen = rng.choice(cls_idx, size=k, replace=False)
         keep_indices.extend(chosen.tolist())
 
-    loader = get_train_loader(batch_size=128, subset_indices=keep_indices, seed=seed + 77)
+    loader = get_train_loader(batch_size=128, subset_indices=keep_indices, seed=seed + tail_count)
     model = copy.deepcopy(base_model)
     model.train()
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-4)
@@ -79,7 +132,7 @@ def make_imbalanced_finetune(base_model: nn.Module, seed: int = SEED) -> nn.Modu
             loss.backward()
             optimizer.step()
             running += float(loss.item())
-        print(f"  [finetune_imbalanced] epoch {epoch+1}/2 loss={running/len(loader):.4f}")
+        print(f"  [finetune_imb_tail={tail_count}] epoch {epoch+1}/2 loss={running/len(loader):.4f}")
 
     model.eval()
     return model
@@ -94,11 +147,8 @@ def make_nncf_int8(
 ) -> Path:
     """Quantize an ONNX model to OpenVINO INT8 IR using NNCF post-training quantization."""
     ov_model = ov.convert_model(str(onnx_path))
-
-    # Provide calibration samples as individual (1, 3, 32, 32) arrays
     calib_data = [calib_images[i : i + 1] for i in range(len(calib_images))]
     dataset = nncf.Dataset(calib_data, lambda item: item)
-
     quantized = nncf.quantize(
         ov_model,
         dataset,
@@ -111,7 +161,7 @@ def make_nncf_int8(
     return out_xml_path
 
 
-def make_temp_shift(base_model: nn.Module, temperature: float = 2.5) -> nn.Module:
+def make_temp_shift(base_model: nn.Module, temperature: float) -> nn.Module:
     """Scale logits by 1/temperature to simulate silent calibration drift."""
     model = copy.deepcopy(base_model)
     model.logit_scale.fill_(1.0 / temperature)
@@ -119,13 +169,13 @@ def make_temp_shift(base_model: nn.Module, temperature: float = 2.5) -> nn.Modul
     return model
 
 
-def make_class_bias_shift(base_model: nn.Module) -> nn.Module:
-    """Add subtle class-level logit bias (+1.5 cat [3], -1.0 dog [5], +0.8 bird [2])."""
+def make_class_bias_shift(base_model: nn.Module, scale: float) -> nn.Module:
+    """Add scaled class-level logit bias favoring cat/bird over dog."""
     model = copy.deepcopy(base_model)
     bias = torch.zeros(10, dtype=torch.float32)
-    bias[3] = 1.5   # cat
-    bias[5] = -1.0  # dog
-    bias[2] = 0.8   # bird
+    bias[3] = 1.5 * scale   # cat
+    bias[5] = -1.0 * scale  # dog
+    bias[2] = 0.8 * scale   # bird
     model.logit_bias.copy_(bias)
     model.eval()
     return model
@@ -144,11 +194,12 @@ def main() -> None:
     base_model = load_pytorch_model(baseline_pt)
     _, train_eval, test_eval = get_cifar10_datasets(download=False)
 
-    # Calibration image arrays
+    # Calibration arrays
     good_calib_x, _ = load_array_split(train_eval, splits["good_calib_idx"], include_labels=False)
+    medium_calib_x = good_calib_x[:50]  # 50 stratified images
     poor_calib_x, _ = load_array_split(train_eval, splits["poor_calib_idx"], include_labels=False)
 
-    # Labelled validation set (used ONLY to record ground-truth accuracy in variants.csv)
+    # Labelled validation set (ground truth recorded ONLY in variants.csv)
     val_x, val_y = load_array_split(test_eval, splits["test_val_idx"], include_labels=True)
 
     variants: list[dict] = []
@@ -156,7 +207,7 @@ def main() -> None:
     def register_variant(
         name: str,
         category: str,
-        is_risky: bool,
+        split_group: str,
         model_path: Path,
         description: str,
     ) -> None:
@@ -165,12 +216,15 @@ def main() -> None:
         preds = np.argmax(probs, axis=1)
         acc = float(np.mean(preds == val_y))
         size_mb = get_model_size_bytes(model_path) / (1024 * 1024)
-        print(f"  -> {name:22s} | format={runner.format_name:8s} | size={size_mb:.3f} MB | val_acc={acc*100:.2f}%")
+        print(
+            f"  -> {name:24s} | group={split_group:8s} | {runner.format_name:8s} | "
+            f"{size_mb:.3f} MB | val_acc={acc*100:.2f}%"
+        )
         variants.append(
             {
                 "name": name,
                 "category": category,
-                "is_risky_ground_truth": is_risky,
+                "split_group": split_group,
                 "format": runner.format_name,
                 "model_path": str(model_path.relative_to(MODELS_DIR.parent)).replace("\\", "/"),
                 "size_mb": round(size_mb, 4),
@@ -179,144 +233,200 @@ def main() -> None:
             }
         )
 
-    print("=== Generating candidate models ===")
+    print("=== Generating 26 candidate NEW model variants ===")
     t0 = time.perf_counter()
 
-    # 0. Reference baseline (not evaluated as a candidate in risk gate)
+    # 0. Reference baseline
     register_variant(
         name="baseline_old",
         category="baseline",
-        is_risky=False,
+        split_group="baseline",
         model_path=baseline_onnx,
         description="Original FP32 baseline CNN trained with seed 42 (ONNX)",
     )
 
-    # 1. Harmless retrained model (different random seed)
-    print("\n[1/8] harmless_reseed (training with ALT_SEED=123)")
-    reseed_model, _ = train_model(
-        seed=ALT_SEED,
-        epochs=12,
-        lr=2e-3,
-        batch_size=128,
-        save_prefix="harmless_reseed",
-        val_indices=splits["test_val_idx"],
-    )
-    p_pt = MODELS_DIR / "harmless_reseed.pt"
-    p_onnx = MODELS_DIR / "harmless_reseed.onnx"
-    save_pytorch_model(reseed_model, p_pt)
-    export_to_onnx(reseed_model, p_onnx)
+    # 1. Harmless updates (4 independent reseeds + 1 clean fine-tune)
+    # Reuse existing seed=123 retrain if present; otherwise train it
+    p_reseed_123 = MODELS_DIR / "harmless_reseed.onnx"
+    if not p_reseed_123.exists():
+        m123, _ = train_model(seed=ALT_SEED, epochs=12, lr=2e-3, save_prefix="harmless_reseed", val_indices=splits["test_val_idx"])
+        save_pytorch_model(m123, MODELS_DIR / "harmless_reseed.pt")
+        export_to_onnx(m123, p_reseed_123)
     register_variant(
-        name="harmless_reseed",
+        name="harmless_reseed_123",
         category="harmless",
-        is_risky=False,
-        model_path=p_onnx,
-        description="Retrained baseline with different random seed (123); benign update",
+        split_group="tuning",
+        model_path=p_reseed_123,
+        description="Retrained baseline with seed 123 (12 epochs CosineAnnealingLR)",
     )
 
-    # 2. INT8 with good calibration set (500 stratified images)
-    print("\n[2/8] int8_good_calib (NNCF INT8, 500 stratified images)")
-    p_int8_good = MODELS_DIR / "int8_good_calib.xml"
-    make_nncf_int8(
-        baseline_onnx,
-        good_calib_x,
-        p_int8_good,
-        preset=nncf.QuantizationPreset.MIXED,
-        fast_bias_correction=True,
+    reseed_specs = [
+        ("harmless_reseed_202", 202, "tuning"),
+        ("harmless_reseed_303", 303, "test"),
+        ("harmless_reseed_404", 404, "test"),
+    ]
+    for r_name, r_seed, r_group in reseed_specs:
+        r_onnx = MODELS_DIR / f"{r_name}.onnx"
+        if not r_onnx.exists():
+            print(f"\n[reseed] Training {r_name} (seed={r_seed}, 8 epochs OneCycleLR)")
+            m_r, _ = train_model(
+                seed=r_seed,
+                epochs=8,
+                lr=4e-3,
+                batch_size=128,
+                save_prefix=r_name,
+                val_indices=splits["test_val_idx"],
+                use_onecycle=True,
+            )
+            save_pytorch_model(m_r, MODELS_DIR / f"{r_name}.pt")
+            export_to_onnx(m_r, r_onnx)
+        register_variant(
+            name=r_name,
+            category="harmless",
+            split_group=r_group,
+            model_path=r_onnx,
+            description=f"Retrained baseline with seed {r_seed} (8 epochs OneCycleLR)",
+        )
+
+    p_ft_clean = MODELS_DIR / "harmless_ft_clean.onnx"
+    if not p_ft_clean.exists():
+        m_ftc = make_clean_finetune(base_model, seed=SEED + 11)
+        export_to_onnx(m_ftc, p_ft_clean)
+    register_variant(
+        name="harmless_ft_clean",
+        category="harmless",
+        split_group="test",
+        model_path=p_ft_clean,
+        description="1-epoch balanced clean fine-tuning (lr=2e-4)",
     )
+
+    # 2. Pruning sweep: 10, 20, 30, 40, 50, 60, 70%
+    prune_specs = [
+        (10, "tuning"),
+        (20, "test"),
+        (30, "tuning"),
+        (40, "test"),
+        (50, "tuning"),
+        (60, "test"),
+        (70, "test"),
+    ]
+    for pct, group in prune_specs:
+        p_pr = MODELS_DIR / f"prune_{pct}.onnx"
+        m_pr = make_pruned_model(base_model, amount=pct / 100.0)
+        export_to_onnx(m_pr, p_pr)
+        register_variant(
+            name=f"prune_{pct}",
+            category="pruning",
+            split_group=group,
+            model_path=p_pr,
+            description=f"{pct}% L1 unstructured pruning without fine-tuning",
+        )
+
+    # 3. Class-bias shift sweep (3 strengths)
+    bias_specs = [
+        ("class_bias_mild", 0.5, "tuning"),
+        ("class_bias_medium", 1.0, "test"),
+        ("class_bias_strong", 1.5, "tuning"),
+    ]
+    for b_name, b_scale, group in bias_specs:
+        p_b = MODELS_DIR / f"{b_name}.onnx"
+        m_b = make_class_bias_shift(base_model, scale=b_scale)
+        export_to_onnx(m_b, p_b)
+        register_variant(
+            name=b_name,
+            category="silent_drift",
+            split_group=group,
+            model_path=p_b,
+            description=f"Silent class-bias shift (scale={b_scale}: +{1.5*b_scale:.2f} cat, -{1.0*b_scale:.2f} dog, +{0.8*b_scale:.2f} bird)",
+        )
+
+    # 4. Temperature shift sweep (3 values)
+    temp_specs = [
+        ("temp_shift_1_5", 1.5, "tuning"),
+        ("temp_shift_2_5", 2.5, "test"),
+        ("temp_shift_4_0", 4.0, "tuning"),
+    ]
+    for t_name, temp_val, group in temp_specs:
+        p_t = MODELS_DIR / f"{t_name}.onnx"
+        m_t = make_temp_shift(base_model, temperature=temp_val)
+        export_to_onnx(m_t, p_t)
+        register_variant(
+            name=t_name,
+            category="silent_drift",
+            split_group=group,
+            model_path=p_t,
+            description=f"Silent temperature scaling drift (T={temp_val}); accuracy unchanged",
+        )
+
+    # 5. Imbalanced fine-tuning sweep (3 imbalance levels)
+    imb_specs = [
+        ("finetune_imb_mild", 300, "tuning"),
+        ("finetune_imb_medium", 100, "test"),
+        ("finetune_imb_severe", 40, "tuning"),
+    ]
+    for i_name, tail_k, group in imb_specs:
+        p_i = MODELS_DIR / f"{i_name}.onnx"
+        m_i = make_imbalanced_finetune(base_model, tail_count=tail_k, seed=SEED)
+        export_to_onnx(m_i, p_i)
+        register_variant(
+            name=i_name,
+            category="drift_data",
+            split_group=group,
+            model_path=p_i,
+            description=f"2-epoch skewed fine-tune (classes 0-4: 1000, classes 5-9: {tail_k})",
+        )
+
+    # 6. Quantization variants (good, medium, poor INT8 + harder INT4/INT3 weight quant)
+    p_int8_good = MODELS_DIR / "int8_good_calib.xml"
+    make_nncf_int8(baseline_onnx, good_calib_x, p_int8_good, preset=nncf.QuantizationPreset.MIXED, fast_bias_correction=True)
     register_variant(
         name="int8_good_calib",
-        category="compression_benign",
-        is_risky=False,
+        category="quantization",
+        split_group="tuning",
         model_path=p_int8_good,
-        description="OpenVINO NNCF INT8 PTQ calibrated on 500 stratified train images",
+        description="OpenVINO NNCF INT8 PTQ calibrated on 500 stratified images",
     )
 
-    # 3. INT8 with very poor calibration set (10 images, class 0 only, no bias correction)
-    print("\n[3/8] int8_poor_calib (NNCF INT8, 10 airplane-only images, no bias correction)")
-    p_int8_poor = MODELS_DIR / "int8_poor_calib.xml"
-    make_nncf_int8(
-        baseline_onnx,
-        poor_calib_x,
-        p_int8_poor,
-        preset=nncf.QuantizationPreset.PERFORMANCE,
-        fast_bias_correction=False,
+    p_int8_med = MODELS_DIR / "int8_medium_calib.xml"
+    make_nncf_int8(baseline_onnx, medium_calib_x, p_int8_med, preset=nncf.QuantizationPreset.PERFORMANCE, fast_bias_correction=True)
+    register_variant(
+        name="int8_medium_calib",
+        category="quantization",
+        split_group="test",
+        model_path=p_int8_med,
+        description="OpenVINO NNCF INT8 PTQ calibrated on 50 stratified images",
     )
+
+    p_int8_poor = MODELS_DIR / "int8_poor_calib.xml"
+    make_nncf_int8(baseline_onnx, poor_calib_x, p_int8_poor, preset=nncf.QuantizationPreset.PERFORMANCE, fast_bias_correction=False)
     register_variant(
         name="int8_poor_calib",
-        category="compression_faulty",
-        is_risky=True,
+        category="quantization",
+        split_group="test",
         model_path=p_int8_poor,
-        description="OpenVINO NNCF INT8 PTQ calibrated on only 10 single-class images",
+        description="OpenVINO NNCF INT8 PTQ calibrated on 10 single-class images",
     )
 
-    # 4. Moderate pruning (30%)
-    print("\n[4/8] prune_moderate (30% L1 unstructured)")
-    m_pm = make_pruned_model(base_model, amount=0.30)
-    save_pytorch_model(m_pm, MODELS_DIR / "prune_moderate.pt")
-    p_pm = MODELS_DIR / "prune_moderate.onnx"
-    export_to_onnx(m_pm, p_pm)
+    p_q4 = MODELS_DIR / "quant_int4_weights.onnx"
+    m_q4 = make_weight_quant_model(base_model, bits=4)
+    export_to_onnx(m_q4, p_q4)
     register_variant(
-        name="prune_moderate",
-        category="pruning",
-        is_risky=False,
-        model_path=p_pm,
-        description="30% L1 unstructured pruning without fine-tuning",
+        name="quant_int4_weights",
+        category="quantization",
+        split_group="tuning",
+        model_path=p_q4,
+        description="Symmetric per-channel 4-bit (INT4) weight quantization",
     )
 
-    # 5. Heavy pruning (70%)
-    print("\n[5/8] prune_heavy (70% L1 unstructured)")
-    m_ph = make_pruned_model(base_model, amount=0.70)
-    save_pytorch_model(m_ph, MODELS_DIR / "prune_heavy.pt")
-    p_ph = MODELS_DIR / "prune_heavy.onnx"
-    export_to_onnx(m_ph, p_ph)
+    p_q3 = MODELS_DIR / "quant_int3_weights.onnx"
+    m_q3 = make_weight_quant_model(base_model, bits=3)
+    export_to_onnx(m_q3, p_q3)
     register_variant(
-        name="prune_heavy",
-        category="pruning",
-        is_risky=True,
-        model_path=p_ph,
-        description="70% L1 unstructured pruning without fine-tuning",
-    )
-
-    # 6. Fine-tuned on class-imbalanced data
-    print("\n[6/8] finetune_imbalanced (2 epochs skewed classes 0-4 vs 5-9)")
-    m_imb = make_imbalanced_finetune(base_model, seed=SEED)
-    save_pytorch_model(m_imb, MODELS_DIR / "finetune_imbalanced.pt")
-    p_imb = MODELS_DIR / "finetune_imbalanced.onnx"
-    export_to_onnx(m_imb, p_imb)
-    register_variant(
-        name="finetune_imbalanced",
-        category="drift_data",
-        is_risky=True,
-        model_path=p_imb,
-        description="Fine-tuned for 2 epochs on heavily skewed classes (0-4: 1000, 5-9: 40)",
-    )
-
-    # 7. Silent calibration drift (temperature T=2.5)
-    print("\n[7/8] temp_shift_silent (T=2.5)")
-    m_temp = make_temp_shift(base_model, temperature=2.5)
-    save_pytorch_model(m_temp, MODELS_DIR / "temp_shift_silent.pt")
-    p_temp = MODELS_DIR / "temp_shift_silent.onnx"
-    export_to_onnx(m_temp, p_temp)
-    register_variant(
-        name="temp_shift_silent",
-        category="silent_drift",
-        is_risky=False,  # Accuracy unchanged, confidence degraded — we report honestly!
-        model_path=p_temp,
-        description="Silent temperature scaling drift (T=2.5); accuracy unchanged, confidence shifted",
-    )
-
-    # 8. Silent class-bias shift
-    print("\n[8/8] class_bias_shift (+1.5 cat, -1.0 dog, +0.8 bird)")
-    m_bias = make_class_bias_shift(base_model)
-    save_pytorch_model(m_bias, MODELS_DIR / "class_bias_shift.pt")
-    p_bias = MODELS_DIR / "class_bias_shift.onnx"
-    export_to_onnx(m_bias, p_bias)
-    register_variant(
-        name="class_bias_shift",
-        category="silent_drift",
-        is_risky=True,
-        model_path=p_bias,
-        description="Silent logit bias shift favoring cat (+1.5), bird (+0.8) over dog (-1.0)",
+        name="quant_int3_weights",
+        category="quantization",
+        split_group="test",
+        model_path=p_q3,
+        description="Symmetric per-channel 3-bit (INT3) weight quantization",
     )
 
     df = pd.DataFrame(variants)
@@ -328,8 +438,10 @@ def main() -> None:
         json.dump(variants, f, indent=2)
 
     elapsed = time.perf_counter() - t0
-    print(f"\n=== Saved {len(variants)} model entries in {elapsed:.1f}s to results/variants.csv ===")
-    print(df[["name", "category", "format", "size_mb", "val_acc", "acc_drop"]].to_string(index=False))
+    n_tuning = int((df["split_group"] == "tuning").sum())
+    n_test = int((df["split_group"] == "test").sum())
+    print(f"\n=== Saved {len(variants)} entries (tuning={n_tuning}, test={n_test}) in {elapsed:.1f}s ===")
+    print(df[["name", "split_group", "category", "format", "val_acc", "acc_drop"]].to_string(index=False))
 
 
 if __name__ == "__main__":

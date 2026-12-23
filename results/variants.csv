@@ -1,10 +1,28 @@
-name,category,is_risky_ground_truth,format,model_path,size_mb,val_acc,description,acc_drop
-baseline_old,baseline,False,onnx,models/baseline_old.onnx,1.1035,0.8505,Original FP32 baseline CNN trained with seed 42 (ONNX),0.0
-harmless_reseed,harmless,False,onnx,models/harmless_reseed.onnx,1.1035,0.855,Retrained baseline with different random seed (123); benign update,-0.0045
-int8_good_calib,compression_benign,False,openvino,models/int8_good_calib.xml,0.3248,0.8515,OpenVINO NNCF INT8 PTQ calibrated on 500 stratified train images,-0.001
-int8_poor_calib,compression_faulty,True,openvino,models/int8_poor_calib.xml,0.3249,0.851,OpenVINO NNCF INT8 PTQ calibrated on only 10 single-class images,-0.0005
-prune_moderate,pruning,False,onnx,models/prune_moderate.onnx,1.1035,0.83,30% L1 unstructured pruning without fine-tuning,0.0205
-prune_heavy,pruning,True,onnx,models/prune_heavy.onnx,1.1035,0.1695,70% L1 unstructured pruning without fine-tuning,0.681
-finetune_imbalanced,drift_data,True,onnx,models/finetune_imbalanced.onnx,1.1035,0.7295,"Fine-tuned for 2 epochs on heavily skewed classes (0-4: 1000, 5-9: 40)",0.121
-temp_shift_silent,silent_drift,False,onnx,models/temp_shift_silent.onnx,1.1035,0.8505,"Silent temperature scaling drift (T=2.5); accuracy unchanged, confidence shifted",0.0
-class_bias_shift,silent_drift,True,onnx,models/class_bias_shift.onnx,1.1035,0.8265,"Silent logit bias shift favoring cat (+1.5), bird (+0.8) over dog (-1.0)",0.024
+name,category,split_group,format,model_path,size_mb,val_acc,description,acc_drop
+baseline_old,baseline,baseline,onnx,models/baseline_old.onnx,1.1035,0.8505,Original FP32 baseline CNN trained with seed 42 (ONNX),0.0
+harmless_reseed_123,harmless,tuning,onnx,models/harmless_reseed.onnx,1.1035,0.855,Retrained baseline with seed 123 (12 epochs CosineAnnealingLR),-0.0045
+harmless_reseed_202,harmless,tuning,onnx,models/harmless_reseed_202.onnx,1.1035,0.8545,Retrained baseline with seed 202 (8 epochs OneCycleLR),-0.004
+harmless_reseed_303,harmless,test,onnx,models/harmless_reseed_303.onnx,1.1035,0.8485,Retrained baseline with seed 303 (8 epochs OneCycleLR),0.002
+harmless_reseed_404,harmless,test,onnx,models/harmless_reseed_404.onnx,1.1035,0.855,Retrained baseline with seed 404 (8 epochs OneCycleLR),-0.0045
+harmless_ft_clean,harmless,test,onnx,models/harmless_ft_clean.onnx,1.1035,0.8465,1-epoch balanced clean fine-tuning (lr=2e-4),0.004
+prune_10,pruning,tuning,onnx,models/prune_10.onnx,1.1035,0.8505,10% L1 unstructured pruning without fine-tuning,0.0
+prune_20,pruning,test,onnx,models/prune_20.onnx,1.1035,0.8435,20% L1 unstructured pruning without fine-tuning,0.007
+prune_30,pruning,tuning,onnx,models/prune_30.onnx,1.1035,0.83,30% L1 unstructured pruning without fine-tuning,0.0205
+prune_40,pruning,test,onnx,models/prune_40.onnx,1.1035,0.77,40% L1 unstructured pruning without fine-tuning,0.0805
+prune_50,pruning,tuning,onnx,models/prune_50.onnx,1.1035,0.719,50% L1 unstructured pruning without fine-tuning,0.1315
+prune_60,pruning,test,onnx,models/prune_60.onnx,1.1035,0.4195,60% L1 unstructured pruning without fine-tuning,0.431
+prune_70,pruning,test,onnx,models/prune_70.onnx,1.1035,0.1695,70% L1 unstructured pruning without fine-tuning,0.681
+class_bias_mild,silent_drift,tuning,onnx,models/class_bias_mild.onnx,1.1035,0.845,"Silent class-bias shift (scale=0.5: +0.75 cat, -0.50 dog, +0.40 bird)",0.0055
+class_bias_medium,silent_drift,test,onnx,models/class_bias_medium.onnx,1.1035,0.8265,"Silent class-bias shift (scale=1.0: +1.50 cat, -1.00 dog, +0.80 bird)",0.024
+class_bias_strong,silent_drift,tuning,onnx,models/class_bias_strong.onnx,1.1035,0.806,"Silent class-bias shift (scale=1.5: +2.25 cat, -1.50 dog, +1.20 bird)",0.0445
+temp_shift_1_5,silent_drift,tuning,onnx,models/temp_shift_1_5.onnx,1.1035,0.8505,Silent temperature scaling drift (T=1.5); accuracy unchanged,0.0
+temp_shift_2_5,silent_drift,test,onnx,models/temp_shift_2_5.onnx,1.1035,0.8505,Silent temperature scaling drift (T=2.5); accuracy unchanged,0.0
+temp_shift_4_0,silent_drift,tuning,onnx,models/temp_shift_4_0.onnx,1.1035,0.8505,Silent temperature scaling drift (T=4.0); accuracy unchanged,0.0
+finetune_imb_mild,drift_data,tuning,onnx,models/finetune_imb_mild.onnx,1.1035,0.796,"2-epoch skewed fine-tune (classes 0-4: 1000, classes 5-9: 300)",0.0545
+finetune_imb_medium,drift_data,test,onnx,models/finetune_imb_medium.onnx,1.1035,0.762,"2-epoch skewed fine-tune (classes 0-4: 1000, classes 5-9: 100)",0.0885
+finetune_imb_severe,drift_data,tuning,onnx,models/finetune_imb_severe.onnx,1.1035,0.6865,"2-epoch skewed fine-tune (classes 0-4: 1000, classes 5-9: 40)",0.164
+int8_good_calib,quantization,tuning,openvino,models/int8_good_calib.xml,0.3248,0.8515,OpenVINO NNCF INT8 PTQ calibrated on 500 stratified images,-0.001
+int8_medium_calib,quantization,test,openvino,models/int8_medium_calib.xml,0.3249,0.852,OpenVINO NNCF INT8 PTQ calibrated on 50 stratified images,-0.0015
+int8_poor_calib,quantization,test,openvino,models/int8_poor_calib.xml,0.3249,0.851,OpenVINO NNCF INT8 PTQ calibrated on 10 single-class images,-0.0005
+quant_int4_weights,quantization,tuning,onnx,models/quant_int4_weights.onnx,1.1035,0.816,Symmetric per-channel 4-bit (INT4) weight quantization,0.0345
+quant_int3_weights,quantization,test,onnx,models/quant_int3_weights.onnx,1.1035,0.645,Symmetric per-channel 3-bit (INT3) weight quantization,0.2055

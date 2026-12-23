@@ -60,6 +60,7 @@ def train_model(
     batch_size: int = 128,
     save_prefix: str = "baseline_old",
     val_indices: list[int] | None = None,
+    use_onecycle: bool = False,
 ) -> tuple[CompactCNN, list[dict]]:
     """Train CompactCNN on CIFAR-10 CPU with fixed seed and return (model, history)."""
     set_seed(seed)
@@ -68,12 +69,17 @@ def train_model(
 
     model = CompactCNN(num_classes=10)
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
+    if use_onecycle:
+        scheduler = torch.optim.lr_scheduler.OneCycleLR(
+            optimizer, max_lr=lr, epochs=epochs, steps_per_epoch=len(train_loader)
+        )
+    else:
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
     criterion = nn.CrossEntropyLoss()
 
     history: list[dict] = []
     t_start = time.perf_counter()
-    print(f"[train:{save_prefix}] seed={seed}, epochs={epochs}, params={count_parameters(model):,}")
+    print(f"[train:{save_prefix}] seed={seed}, epochs={epochs}, onecycle={use_onecycle}, params={count_parameters(model):,}")
 
     for epoch in range(1, epochs + 1):
         model.train()
@@ -88,12 +94,15 @@ def train_model(
             loss = criterion(logits, y)
             loss.backward()
             optimizer.step()
+            if use_onecycle:
+                scheduler.step()
 
             running_loss += float(loss.item()) * len(y)
             correct += int((logits.argmax(dim=1) == y).sum().item())
             total += len(y)
 
-        scheduler.step()
+        if not use_onecycle:
+            scheduler.step()
         train_loss = running_loss / max(total, 1)
         train_acc = correct / max(total, 1)
         ep_sec = time.perf_counter() - ep_t0

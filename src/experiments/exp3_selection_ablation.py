@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import time
 
+import src  # noqa: F401 - initialize torch/onnxruntime DLLs before matplotlib/scipy on Windows
 import matplotlib
 
 matplotlib.use("Agg")

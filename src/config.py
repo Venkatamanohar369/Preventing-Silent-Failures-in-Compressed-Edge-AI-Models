@@ -67,6 +67,6 @@ RISK_WEIGHTS = {
     "class_dist_shift": 0.30,
 }
 
-# Release gate thresholds on the 0-100 risk score
-DEFAULT_WARN_THRESHOLD = 24.5
-DEFAULT_BLOCK_THRESHOLD = 28.0
+# Release gate thresholds on the 0-100 risk score (selected strictly on TUNING variants)
+DEFAULT_WARN_THRESHOLD = 24.15
+DEFAULT_BLOCK_THRESHOLD = 24.59

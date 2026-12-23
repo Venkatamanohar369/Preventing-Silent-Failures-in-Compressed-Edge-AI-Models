@@ -121,9 +121,9 @@ def test_risk_score_bounds_and_gate_decisions():
     )
     assert zero_score == pytest.approx(0.0)
     assert high_score == pytest.approx(100.0)
-    assert decide_gate(5.0, warn_threshold=24.5, block_threshold=28.0) == "PASS"
-    assert decide_gate(25.5, warn_threshold=24.5, block_threshold=28.0) == "WARN"
-    assert decide_gate(50.0, warn_threshold=24.5, block_threshold=28.0) == "BLOCK"
+    assert decide_gate(5.0, warn_threshold=24.15, block_threshold=24.59) == "PASS"
+    assert decide_gate(24.3, warn_threshold=24.15, block_threshold=24.59) == "WARN"
+    assert decide_gate(50.0, warn_threshold=24.15, block_threshold=24.59) == "BLOCK"
 
     ev = evaluate_release({"flip_rate": 0.0, "high_conf_flip_rate": 0.0, "jsd": 0.0, "sym_kl": 0.0, "conf_shift": 0.0, "class_dist_shift": 0.0})
     assert ev["decision"] == "PASS"
